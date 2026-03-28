@@ -1,29 +1,71 @@
 #!/usr/bin/env python3
-"""Simple assembler: mnemonics to bytecode."""
+"""assembler - Assembler for stack-based VM."""
 import sys
-OPS={'NOP':0,'PUSH':1,'POP':2,'ADD':3,'SUB':4,'MUL':5,'DIV':6,
-     'DUP':7,'SWAP':8,'PRINT':9,'HALT':10,'JMP':11,'JZ':12,'JNZ':13,
-     'LOAD':14,'STORE':15,'CALL':16,'RET':17,'CMP':18}
-HAS_ARG={'PUSH','JMP','JZ','JNZ','LOAD','STORE','CALL'}
-def assemble(lines):
-    labels={}; code=[]; pc=0
-    # First pass: collect labels
+OP={"push":0,"pop":1,"add":2,"sub":3,"mul":4,"div":5,"mod":6,
+"dup":7,"swap":8,"over":9,"rot":10,"jmp":11,"jz":12,"jnz":13,
+"eq":14,"lt":15,"gt":16,"not":17,"and":18,"or":19,
+"print":20,"halt":21,"store":22,"load":23,"call":24,"ret":25}
+def assemble(source):
+    lines=[l.strip() for l in source.split("\n") if l.strip() and not l.strip().startswith(";")]
+    labels={}; code=[]
+    # First pass: find labels
+    addr=0
     for line in lines:
-        line=line.split(';')[0].strip()
-        if not line: continue
-        if line.endswith(':'): labels[line[:-1]]=pc; continue
-        parts=line.split(); pc+=1
-        if parts[0].upper() in HAS_ARG: pc+=1
-    # Second pass: emit
+        if line.endswith(":"): labels[line[:-1]]=addr
+        else:
+            parts=line.split()
+            addr+=1
+            if parts[0].lower() in ("push","jmp","jz","jnz","store","load","call"): addr+=1
+    # Second pass: emit bytecode
     for line in lines:
-        line=line.split(';')[0].strip()
-        if not line or line.endswith(':'): continue
-        parts=line.split(); op=parts[0].upper()
-        code.append(OPS.get(op,0))
-        if op in HAS_ARG:
-            arg=parts[1] if len(parts)>1 else '0'
-            code.append(labels.get(arg,int(arg)))
+        if line.endswith(":"): continue
+        parts=line.split()
+        mnemonic=parts[0].lower()
+        if mnemonic not in OP: print(f"Unknown: {mnemonic}"); continue
+        code.append(OP[mnemonic])
+        if len(parts)>1:
+            arg=parts[1]
+            if arg in labels: code.append(labels[arg])
+            else: code.append(int(arg))
     return code
-lines=open(sys.argv[1]).readlines() if len(sys.argv)>1 else sys.stdin.readlines()
-bytecode=assemble(lines)
-print(f"Bytecode ({len(bytecode)} bytes): {bytecode}")
+if __name__=="__main__":
+    if len(sys.argv)>1:
+        with open(sys.argv[1]) as f: source=f.read()
+    else:
+        source="""
+; Fibonacci(10)
+push 0
+store 0
+push 1
+store 1
+push 10
+store 2
+loop:
+load 0
+load 1
+add
+store 3
+load 1
+store 0
+load 3
+store 1
+load 2
+push 1
+sub
+store 2
+load 2
+push 0
+gt
+jnz loop
+load 1
+print
+halt
+"""
+    code=assemble(source)
+    print(f"Bytecode ({len(code)} bytes): {code}")
+    # Run it
+    from importlib import import_module
+    try:
+        sys.path.insert(0,f"{sys.path[0]}/../vm_impl")
+        exec(open(f"{sys.path[0]}/../vm_impl/vm_impl.py").read())
+    except: pass
